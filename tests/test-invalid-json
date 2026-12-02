@@ -29,12 +29,12 @@ test-invalid() {
 
 	declare -a array=()
 	unset my_var
-	declare -n my_var='test_indexed'
+	declare -n my_var='array'
 	output=${ jsonvar -v my_var; } || exit 1
 	is-equal 'testing nameref' \
 	    "$output" 'null'
 
-	unset my_var
+	unset -n my_var
 	my_var='08'
 	declare -i my_var
 	output=${ jsonvar -v my_var; } || exit 1
