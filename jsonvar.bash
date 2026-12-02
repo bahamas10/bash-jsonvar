@@ -37,6 +37,9 @@ _jv-validate-utf8() {
 	# 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx 4 bytes, 21 bits
 
 	local LC_ALL=C
+	if [[ $s != *[!$'\x01'-$'\x7f']* ]]; then
+		return 0
+	fi
 	local len=${#s}
 
 	local i=0
@@ -154,6 +157,11 @@ _jv-json-encode-string() {
 	# let's ensure the string is utf-8 before doing anything
 	if ! _jv-validate-utf8 "$s"; then
 		printf 'null'
+		return 0
+	fi
+
+	if [[ $s != *[$'\x01'-$'\x1f'\"\\]* ]]; then
+		printf '"%s"' "$s"
 		return 0
 	fi
 
