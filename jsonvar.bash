@@ -203,7 +203,8 @@ _jv-json-encode-string() {
 
 _jv-json-encode-number() {
 	local num=$1
-	local re='^-?([0-9]+)$'
+	local LC_ALL=C
+	local re='^-?(0|[1-9][0-9]*)$'
 
 	# don't touch the caller's BASH_REMATCH
 	local BASH_REMATCH
