@@ -215,7 +215,7 @@ _jv-json-encode-number() {
 	fi
 
 	# make sure it quacks like a duck
-	if ! printf -v num '%d' "$num"; then
+	if ! printf -v num '%d' "$num" 2>/dev/null; then
 		printf 'null'
 		return
 	fi
