@@ -27,7 +27,7 @@ test-invalid-strings() {
 		$'\xc2\xff' # 2 byte string: bad continuation marker
 
 		# overlong "!"
-		$'\xc0\x95'
+		$'\xc0\xa1'
 
 		# utf-16 surrogate pairs
 		# U+D800 and U+DFFF

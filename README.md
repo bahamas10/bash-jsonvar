@@ -19,28 +19,28 @@ baz='c'
 
 jsonvar foo
 # {
-#    "foo": "a"
+#     "foo": "a"
 # }
 
 jsonvar foo bar baz
 # {
-#    "foo": "a",
-#    "bar": "b",
-#    "baz": "c"
+#     "foo": "a",
+#     "bar": "b",
+#     "baz": "c"
 # }
 
 bat=(d e f)
 jsonvar bat
 # {
-#    "bat": ["d","e","f"]
+#     "bat": ["d", "e", "f"]
 # }
 
 jsonvar -v foo
 # "a"
 
 jsonvar -v foo bar baz bat
-# "a",
-# "b",
+# "a"
+# "b"
 # "c"
 # ["d", "e", "f"]
 
@@ -55,6 +55,7 @@ Known Limitations
 2. Filters out variables that start with `_jv_` since they are used internally
 3. Sparse arrays are squished when exported
 4. Namerefs are not supported and will result in a `null` representation
+5. Requires bash >= 5.1 (tests require >= 5.3)
 
 Testing
 -------
@@ -63,11 +64,6 @@ Testing
 make check
 make test
 ```
-
-Known Limitations
------------------
-
-- Requires bash version >= 4.0.
 
 YouTube
 -------
