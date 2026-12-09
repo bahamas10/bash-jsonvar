@@ -27,129 +27,29 @@ _jv-usage() {
 }
 
 # validate strings that bash supports (no nul support)
+# RFC 3629 section 4 ABNF as an ERE, matched as bytes (LC_ALL=C)
 _jv-validate-utf8() {
-	local s=$1
-	local chunk_size=${_jv_chunk_size:-1024}
-
-	# 0xxxxxxx                            1 byte,  7 bits
-	# 110xxxxx 10xxxxxx                   2 bytes, 11 bits
-	# 1110xxxx 10xxxxxx 10xxxxxx          3 bytes, 16 bits
-	# 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx 4 bytes, 21 bits
-
 	local LC_ALL=C
-	local len=${#s}
+	local BASH_REMATCH
+	local re=$'^('
+	re+=$'[\x01-\x7f]'			# UTF8-1, no nul in bash
+	re+=$'|[\xc2-\xdf][\x80-\xbf]'	# UTF8-2
+	re+=$'|\xe0[\xa0-\xbf][\x80-\xbf]'	# UTF8-3, no overlong
+	re+=$'|[\xe1-\xec\xee-\xef][\x80-\xbf]{2}'
+	re+=$'|\xed[\x80-\x9f][\x80-\xbf]'	# no surrogates
+	re+=$'|\xf0[\x90-\xbf][\x80-\xbf]{2}'	# UTF8-4, no overlong
+	re+=$'|[\xf1-\xf3][\x80-\xbf]{3}'
+	re+=$'|\xf4[\x80-\x8f][\x80-\xbf]{2}'	# max U+10FFFF
+	re+=')*$'
 
-	local i=0
-	local offset=-$chunk_size
-	local chunk
-	local cp b1 b2 b3 b4 n cur
-	while ((i < len)); do
-		if (( (i / chunk_size) != (offset / chunk_size) )); then
-			offset=$i
-			chunk=${s:i:chunk_size+4}
-		fi
-		cur=${chunk:i-offset:4}
-
-		# grab first byte
-		printf -v b1 '%d' "'${cur:0:1}"
-
-		# check: b is 0xxxxxxx (1 octet)
-		if (( (b1 & 2#10000000) == 0 )); then
-			# 1 byte character, ASCII
-			n=1
-
-			# 0xxxxxxx
-			cp=$(( b1 & 2#01111111 ))
-
-		# check: b is 110xxxxx (2 octet)
-		elif (( (b1 & 2#11100000) == 2#11000000 )); then
-			# 2 byte character
-			n=2
-
-			(( i + 1 < len )) || return 1
-
-			printf -v b2 '%d' "'${cur:1:1}"
-
-			(( (b2 & 2#11000000) == 2#10000000 )) || return 1
-
-			# 110xxxxx 10xxxxxx
-			cp=$((
-				((b1 & 2#00011111) << 6) |
-				 (b2 & 2#00111111)
-			))
-
-		# check: b is 1110xxxx (3 octet)
-		elif (( (b1 & 2#11110000) == 2#11100000 )); then
-			# 3 byte character
-			n=3
-
-			(( i + 2 < len )) || return 1
-
-			printf -v b2 '%d' "'${cur:1:1}"
-			printf -v b3 '%d' "'${cur:2:1}"
-
-			(( (b2 & 2#11000000) == 2#10000000 )) || return 1
-			(( (b3 & 2#11000000) == 2#10000000 )) || return 1
-
-			# 1110xxxx 10xxxxxx 10xxxxxx
-			cp=$((
-				((b1 & 2#00001111) << 12) |
-				((b2 & 2#00111111) << 6) |
-				 (b3 & 2#00111111)
-			))
-
-		# check: b is 11110xxx (4 octet)
-		elif (( (b1 & 2#11111000) == 2#11110000 )); then
-			# 4 byte character
-			n=4
-
-			(( i + 3 < len )) || return 1
-
-			printf -v b2 '%d' "'${cur:1:1}"
-			printf -v b3 '%d' "'${cur:2:1}"
-			printf -v b4 '%d' "'${cur:3:1}"
-
-			(( (b2 & 2#11000000) == 2#10000000 )) || return 1
-			(( (b3 & 2#11000000) == 2#10000000 )) || return 1
-			(( (b4 & 2#11000000) == 2#10000000 )) || return 1
-
-			# 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
-			cp=$((
-				((b1 & 2#00000111) << 18) |
-				((b2 & 2#00111111) << 12) |
-				((b3 & 2#00111111) << 6) |
-				(b4 & 2#00111111)
-			))
-		else
-			return 1
-		fi
-		(( i += n ))
-
-		# at this point we have a codepoint and we've filtered out
-		# invalid "looking" bytes, but we still have more work to do
-
-		# check for overlong sequences
-		case "$n" in
-			1) ((cp >= 0x00000000 && cp <= 0x0000007F)) || return 1;;
-			2) ((cp >= 0x00000080 && cp <= 0x000007FF)) || return 1;;
-			3) ((cp >= 0x00000800 && cp <= 0x0000FFFF)) || return 1;;
-			4) ((cp >= 0x00010000 && cp <= 0x0010FFFF)) || return 1;;
-			*) return 1;;
-		esac
-
-		# check for utf-16 surrogate pair domain
-		# U+D800 and U+DFFF
-		((cp >= 0xd800 && cp <= 0xdfff)) && return 1
-	done
-
-	return 0
+	[[ $1 =~ $re ]]
 }
 
 _jv-json-encode-string() {
 	local s=$1
 
 	local LC_ALL=C
-	local -A table=()
+	local i hex byte esc
 
 	# let's ensure the string is utf-8 before doing anything
 	if ! _jv-validate-utf8 "$s"; then
@@ -157,48 +57,37 @@ _jv-json-encode-string() {
 		return 0
 	fi
 
-	# we can start at 1 because bash variables can't have nul bytes in them
-	local hex byte esc i
-	for ((i = 1; i < 0x20; i++)); do
-		printf -v hex '%02x' "$i"
+	# only backslash, quote and control bytes need escaping, so let bash
+	# substitution do the work instead of walking every byte.
+  # backslash goes first, or the escapes added below would get escaped again.
+	if [[ $s == *\\* ]]; then
+		s=${s//\\/\\\\}
+	fi
 
-		printf -v byte '%b' "\\x$hex"
-		printf -v esc '\\u%04x' "$i"
-		table[$byte]=$esc
-	done
+	if [[ $s == *\"* ]]; then
+		s=${s//\"/\\\"}
+	fi
 
-	table[$'\b']='\b'
-	table[$'\t']='\t'
-	table[$'\n']='\n'
-	table[$'\f']='\f'
-	table[$'\r']='\r'
+	# start at 1 because bash variables can't have nul bytes in them
+	if [[ $s == *[[:cntrl:]]* ]]; then
+		for ((i = 1; i < 0x20; i++)); do
+			printf -v hex '%02x' "$i"
+			printf -v byte '%b' "\\x$hex"
 
-	table['\']='\\'
-	table['"']='\"'
+			case $i in
+				8) esc='\b';;
+				9) esc='\t';;
+				10) esc='\n';;
+				12) esc='\f';;
+				13) esc='\r';;
+				*) printf -v esc '\\u%04x' "$i";;
+			esac
 
-	# serialize the string
-	local out=''
-	local len=${#s}
-	local c chunk
-	for ((i = 0; i < len; i++)); do
-		if (( (i % _jv_chunk_size) == 0 )); then
-			chunk=${s:i:_jv_chunk_size}
-		fi
-		c=${chunk:i%_jv_chunk_size:1}
+			s=${s//"$byte"/"$esc"}
+		done
+	fi
 
-		esc=${table[$c]-}
-
-		if [[ -n $esc ]]; then
-			# lookup table matched for this byte
-			out+=$esc
-		else
-			# no lookup table match, byte falls through
-			out+=$c
-		fi
-	done
-
-
-	printf '"%s"' "$out"
+	printf '"%s"' "$s"
 }
 
 _jv-json-encode-number() {
@@ -300,7 +189,6 @@ _jv-encode-variable() {
 }
 
 _jv-jsonvar() {
-	local _jv_chunk_size=1024
 	local _jv_all='false'
 	local _jv_exported='false'
 	local _jv_value='false'
