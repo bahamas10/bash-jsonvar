@@ -49,7 +49,7 @@ _jv-json-encode-string() {
 	local s=$1
 
 	local LC_ALL=C
-	local -A table=()
+	local i hex byte esc
 
 	# let's ensure the string is utf-8 before doing anything
 	if ! _jv-validate-utf8 "$s"; then
@@ -57,48 +57,37 @@ _jv-json-encode-string() {
 		return 0
 	fi
 
-	# we can start at 1 because bash variables can't have nul bytes in them
-	local hex byte esc i
-	for ((i = 1; i < 0x20; i++)); do
-		printf -v hex '%02x' "$i"
+	# only backslash, quote and control bytes need escaping, so let bash
+	# substitution do the work instead of walking every byte.
+  # backslash goes first, or the escapes added below would get escaped again.
+	if [[ $s == *\\* ]]; then
+		s=${s//\\/\\\\}
+	fi
 
-		printf -v byte '%b' "\\x$hex"
-		printf -v esc '\\u%04x' "$i"
-		table[$byte]=$esc
-	done
+	if [[ $s == *\"* ]]; then
+		s=${s//\"/\\\"}
+	fi
 
-	table[$'\b']='\b'
-	table[$'\t']='\t'
-	table[$'\n']='\n'
-	table[$'\f']='\f'
-	table[$'\r']='\r'
+	# start at 1 because bash variables can't have nul bytes in them
+	if [[ $s == *[[:cntrl:]]* ]]; then
+		for ((i = 1; i < 0x20; i++)); do
+			printf -v hex '%02x' "$i"
+			printf -v byte '%b' "\\x$hex"
 
-	table['\']='\\'
-	table['"']='\"'
+			case $i in
+				8) esc='\b';;
+				9) esc='\t';;
+				10) esc='\n';;
+				12) esc='\f';;
+				13) esc='\r';;
+				*) printf -v esc '\\u%04x' "$i";;
+			esac
 
-	# serialize the string
-	local out=''
-	local len=${#s}
-	local c chunk
-	for ((i = 0; i < len; i++)); do
-		if (( (i % _jv_chunk_size) == 0 )); then
-			chunk=${s:i:_jv_chunk_size}
-		fi
-		c=${chunk:i%_jv_chunk_size:1}
+			s=${s//"$byte"/"$esc"}
+		done
+	fi
 
-		esc=${table[$c]-}
-
-		if [[ -n $esc ]]; then
-			# lookup table matched for this byte
-			out+=$esc
-		else
-			# no lookup table match, byte falls through
-			out+=$c
-		fi
-	done
-
-
-	printf '"%s"' "$out"
+	printf '"%s"' "$s"
 }
 
 _jv-json-encode-number() {
@@ -200,7 +189,6 @@ _jv-encode-variable() {
 }
 
 _jv-jsonvar() {
-	local _jv_chunk_size=1024
 	local _jv_all='false'
 	local _jv_exported='false'
 	local _jv_value='false'
