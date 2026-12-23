@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
 jobs:
   test:
     strategy:
@@ -12,6 +18,9 @@ jobs:
         os: [ubuntu-latest, macos-latest]
 
     runs-on: ${{ matrix.os }}
+
+    permissions:
+      contents: read
 
     steps:
       - uses: actions/checkout@v4.4.0
